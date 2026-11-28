@@ -14,6 +14,7 @@ numpy==1.24.3
 
 # Computer Vision
 opencv-python-headless==4.8.0.76
+imageio-ffmpeg
 
 gunicorn
-imageio-ffmpeg
+
