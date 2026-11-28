@@ -369,18 +369,30 @@ def upload():
         "stats": stats
     })
 
-
 @app.route("/progress")
 def progress():
     """SSE endpoint for live progress updates."""
     def stream():
+        # Wait up to 5s if /progress connects slightly before /upload sets "starting"
+        wait_tries = 0
+        while processing_status.get("status") == "idle" and wait_tries < 10:
+            time.sleep(0.5)
+            wait_tries += 1
+
         while processing_status.get("status") not in ("done", "idle", "error"):
             data = json.dumps(processing_status)
             yield f"data: {data}\n\n"
             time.sleep(0.5)
         yield f"data: {json.dumps(processing_status)}\n\n"
 
-    return Response(stream(), mimetype="text/event-stream")
+    return Response(
+        stream(),
+        mimetype="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 if __name__ == "__main__":
