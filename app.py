@@ -313,8 +313,23 @@ def process_video(input_path, output_path):
     processing_status["status"] = "converting"
 
     # Convert to MP4 for browser playback
+   
+    import subprocess
+    import imageio_ffmpeg
+
     mp4_path = output_path.replace(".avi", ".mp4")
-    os.system(f'ffmpeg -y -i "{output_path}" -vcodec libx264 -crf 23 "{mp4_path}"')
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    subprocess.run(
+        [
+            ffmpeg_exe, "-y",
+            "-i", output_path,
+            "-vcodec", "libx264",
+            "-pix_fmt", "yuv420p",
+            "-crf", "23",
+            mp4_path,
+        ],
+        check=True,
+    )
 
     processing_status["status"] = "done"
     return mp4_path, stats
