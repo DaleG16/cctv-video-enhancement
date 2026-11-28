@@ -274,6 +274,7 @@
         </div>
 
         <!-- PIPELINE PANEL: Numbered list of the 5 enhancement stages -->
+        <!-- PIPELINE PANEL: Numbered list of the 5 enhancement stages -->
         <div class="panel">
           <div class="panel-header">
             <span class="panel-title">⬡ PIPELINE</span>
@@ -293,9 +294,10 @@
             <div class="pipe-step">
               <div class="pipe-num">02</div>
               <div class="pipe-info">
-                <div class="pipe-name">Bilateral Denoising</div>
+                <div class="pipe-name">Gamma &amp; Sharpening</div>
                 <div class="pipe-desc">
-                  Edge-preserving noise removal — sharper than Gaussian
+                  Perceptual brightness normalization (γ = 1.4) + 2D edge
+                  sharpening
                 </div>
               </div>
               <div class="pipe-tag">DIP</div>
@@ -303,9 +305,9 @@
             <div class="pipe-step">
               <div class="pipe-num">03</div>
               <div class="pipe-info">
-                <div class="pipe-name">Gamma Correction</div>
+                <div class="pipe-name">Bilateral Denoising</div>
                 <div class="pipe-desc">
-                  Perceptual brightness normalization (γ = 1.4)
+                  Edge-preserving luminance noise removal on LAB L-channel
                 </div>
               </div>
               <div class="pipe-tag">DIP</div>
