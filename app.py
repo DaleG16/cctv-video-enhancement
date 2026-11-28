@@ -106,65 +106,55 @@ def compute_psnr(original, enhanced):
 class MotionDetector:
     def __init__(self):
         self.fgbg = cv2.createBackgroundSubtractorMOG2(
-            history=300,
-            varThreshold=40,
-            detectShadows=False
+            history=300, varThreshold=40, detectShadows=False
         )
-        self.prev_gray = None
+        self.prev_small_gray = None
         self.kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
         self.motion_count = 0
 
-    def detect(self, frame):
-        """Returns (annotated_frame, motion_detected: bool, num_detections: int)."""
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    def detect(self, frame, gray):
         annotated = frame.copy()
         detections = 0
 
-        # --- MOG2 mask ---
+        # 1. Fast MOG2 foreground mask
         mog_mask = self.fgbg.apply(frame)
         mog_mask = cv2.morphologyEx(mog_mask, cv2.MORPH_OPEN, self.kernel)
         mog_mask = cv2.morphologyEx(mog_mask, cv2.MORPH_DILATE, self.kernel, iterations=2)
 
-        # --- Optical flow confirmation (reduces false positives) ---
-        flow_mask = np.zeros_like(mog_mask)
-        if self.prev_gray is not None:
+        # Downscale gray for fast optical flow
+        small_gray = cv2.resize(gray, (0, 0), fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
+
+        # 2. Skip optical flow completely if MOG2 found nothing
+        if self.prev_small_gray is not None and cv2.countNonZero(mog_mask) > 0:
             flow = cv2.calcOpticalFlowFarneback(
-                self.prev_gray, gray, None,
-                pyr_scale=0.5, levels=3, winsize=13,
-                iterations=3, poly_n=5, poly_sigma=1.2, flags=0
+                self.prev_small_gray, small_gray, None,
+                pyr_scale=0.5, levels=2, winsize=9,
+                iterations=2, poly_n=5, poly_sigma=1.1, flags=0
             )
             mag, _ = cv2.cartToPolar(flow[..., 0], flow[..., 1])
-            # Threshold: only keep pixels with significant motion
-            flow_mask = (mag > 1.5).astype(np.uint8) * 255
-
-        # Combine masks (AND logic reduces noise)
-        if self.prev_gray is not None:
+            # Threshold scaled by 0.25x resolution (1.5 * 0.25 ≈ 0.4)
+            small_flow_mask = (mag > 0.4).astype(np.uint8) * 255
+            flow_mask = cv2.resize(
+                small_flow_mask, (frame.shape[1], frame.shape[0]),
+                interpolation=cv2.INTER_NEAREST
+            )
             combined = cv2.bitwise_and(mog_mask, flow_mask)
         else:
             combined = mog_mask
 
-        self.prev_gray = gray.copy()
+        self.prev_small_gray = small_gray
 
         contours, _ = cv2.findContours(combined, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-
         for cnt in contours:
             area = cv2.contourArea(cnt)
             if area < 1500:
                 continue
-
             x, y, w, h = cv2.boundingRect(cnt)
-            if w < 25 or h < 25:
-                continue
-
-            # Aspect ratio filter (remove very thin/tall false positives)
-            aspect = w / h
-            if aspect > 6 or aspect < 0.15:
+            if w < 25 or h < 25 or (w / h) > 6 or (w / h) < 0.15:
                 continue
 
             detections += 1
             self.motion_count += 1
-
-            # Classify by size
             if area > 15000:
                 label, color = "Vehicle", (0, 100, 255)
             elif area > 5000:
@@ -173,8 +163,6 @@ class MotionDetector:
                 label, color = "Object", (0, 220, 220)
 
             cv2.rectangle(annotated, (x, y), (x + w, y + h), color, 2)
-
-            # Background-filled label for readability
             text = f"{label} ({int(area)}px)"
             (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
             cv2.rectangle(annotated, (x, y - th - 8), (x + tw + 6, y), color, -1)
