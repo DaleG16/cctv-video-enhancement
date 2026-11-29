@@ -1,7 +1,7 @@
 # 🌙 NightVision AI — Intelligent Low-Light CCTV Enhancement
 
 > **Deep Learning + Computer Vision for Forensic Video Enhancement**  
-> Restore clarity in darkness using Zero-DCE neural networks, advanced image processing, and intelligent motion detection.
+> Restore clarity in darkness using Zero-DCE neural networks, optimized image processing, and hybrid motion detection.
 
 ![Status](https://img.shields.io/badge/Status-Active-brightgreen)
 ![License](https://img.shields.io/badge/License-MIT-blue)
@@ -12,43 +12,42 @@
 
 ## 📋 Overview
 
-**NightVision AI** is a **Flask web application** designed for law enforcement and forensic investigation teams to enhance low-light CCTV footage. It uses:
+**NightVision AI** is a **Flask web application** designed for law enforcement and forensic investigation teams to enhance low-light CCTV footage. It combines deep learning with classical digital image processing in a low-latency video pipeline:
 
-- **Zero-DCE** — Deep learning model for brightness enhancement without noise amplification
-- **MOG2 + Optical Flow** — Hybrid motion detection to identify suspects and vehicles
-- **CLAHE** — Adaptive contrast enhancement for edge details
-- **Bilateral Filtering** — Edge-preserving denoising
-- **Real-time HUD** — Side-by-side comparison with metadata overlay
+- **Zero-DCE (Batched)** — Deep learning brightness enhancement without noise amplification
+- **Fused Gamma & Sharpening** — GPU/tensor-level brightness normalization ($\gamma = 1.4$) and 2D edge sharpening
+- **Luminance Bilateral Denoising + CLAHE** — Single-pass LAB color space noise reduction and adaptive contrast enhancement
+- **Gated MOG2 + Optical Flow** — Hybrid motion detection that skips static scenes to identify suspects and vehicles
+- **Direct FFmpeg MP4 Streaming** — Zero-copy raw frame piping to H.264 MP4 with real-time HUD overlay
 
 ### Key Features
 
-✨ **Enhancement Pipeline**
+✨ **Optimized Enhancement Pipeline**
 
-- Zero-DCE deep learning enhancement
-- Bilateral denoising (edge-preserving)
-- Gamma correction (γ = 1.4)
-- CLAHE contrast enhancement
-- Sharpening filter
+- Batched Zero-DCE deep learning enhancement (with half-resolution curve estimation on CPU)
+- Fused Gamma correction (γ = 1.4) and 2D edge sharpening in PyTorch
+- Edge-preserving bilateral denoising on the LAB luminance (`L`) channel
+- CLAHE adaptive contrast enhancement
 
-🎯 **Motion Detection**
+🎯 **Hybrid Motion Detection**
 
 - MOG2 background subtraction
-- Farnebäck optical flow confirmation (reduces false positives)
+- Gated, `0.25x` downscaled Farnebäck optical flow confirmation (skips static frames & reduces false positives)
 - Classification: Vehicle, Person, Object
-- Aspect ratio filtering (removes thin artifacts)
+- Aspect ratio and contour area filtering (removes thin artifacts)
 
 📊 **Real-Time Analytics**
 
-- Live frame progress tracking
+- Live per-frame progress tracking (`1%–100%`)
 - Brightness gain calculation
 - Motion percentage metrics
-- Processing time statistics
+- Processing time and live FPS statistics
 - Side-by-side original vs. enhanced comparison
 
 🎨 **Modern UI**
 
 - Cyberpunk-inspired dark theme
-- SSE live progress streaming
+- Server-Sent Events (SSE) live progress streaming
 - Drag-and-drop file upload
 - Interactive stats dashboard
 - System activity log
@@ -95,50 +94,48 @@
 
 ## 🛠️ Tech Stack
 
-| Component    | Technology                 |
-| ------------ | -------------------------- |
-| **Backend**  | Flask 2.x + PyTorch 2.0    |
-| **Frontend** | HTML5, CSS3, Vanilla JS    |
-| **CV/DL**    | OpenCV 4.x, PyTorch, NumPy |
-| **Video**    | FFmpeg, OpenCV VideoWriter |
-| **Server**   | Python 3.8+                |
+| Component      | Technology                                      |
+| -------------- | ----------------------------------------------- |
+| **Backend**    | Flask + PyTorch 2.0+                            |
+| **Frontend**   | HTML5, CSS3, Vanilla JS (SSE)                   |
+| **CV/DL**      | OpenCV 4.x, PyTorch, NumPy                      |
+| **Video Pipe** | FFmpeg (`imageio-ffmpeg` rawvideo `stdin` pipe) |
+| **Server**     | Python 3.8+, Gunicorn (`gthread`)               |
 
 ---
 
 ## 📁 Project Structure
 
-```
+```text
 cctv-video-enhancement/
-├── app.py                      # Flask backend (enhancement pipeline + routes)
+├── app.py                      # Flask backend (batched pipeline, FFmpeg pipe & SSE routes)
 ├── requirements.txt            # Python dependencies
 ├── .gitignore
 ├── LICENSE
 ├── README.md
-|
-|
-|──images/
-|   ├── landing_page_top.png
-|   └── landing_page_bottom.png
-|   └── output_comparison1.png
-|   └── output_comparison2.png
-|   └── analysis_stats.png
-|   └── systemlog.png
-|
+│
+├── images/
+│   ├── landing_page_top.png
+│   ├── landing_page_bottom.png
+│   ├── output_comparison1.png
+│   ├── output_comparison2.png
+│   ├── analysis_stats.png
+│   └── systemlog.png
 │
 ├── model/
-│   ├── model.py               # Zero-DCE architecture (enhance_net_nopool)
-│   └── weights.pth            # Pre-trained weights (~50MB)
+│   ├── model.py                # Zero-DCE architecture (enhance_net_nopool with fast_scale)
+│   └── weights.pth             # Pre-trained weights
 │
-├── static/                     # Static assets (auto-created directories)
+├── static/                     # Static assets
 │   ├── css/
-│   │   └── style.css          # Cyberpunk UI styling
+│   │   └── style.css           # Cyberpunk UI styling
 │   ├── js/
-│   │   └── main.js            # Frontend logic (file upload, SSE, video player)
-│   ├── uploads/               # Temp folder for uploaded videos (auto-created)
-│   └── output/                # Processed videos (auto-created)
+│   │   └── main.js             # Frontend logic (file upload, SSE, video player)
+│   ├── uploads/                # Temp folder for uploaded videos (auto-created)
+│   └── output/                 # Processed MP4 videos (auto-created)
 │
 └── templates/
-    └── index.html             # HTML template (rendered by Flask)
+    └── index.html              # HTML template (rendered by Flask)
 ```
 
 ---
@@ -149,7 +146,7 @@ cctv-video-enhancement/
 
 - **Python 3.8+**
 - **CUDA 11.8+** (optional, for GPU acceleration)
-- **FFmpeg** (required for MP4 conversion)
+- **FFmpeg** (automatically bundled via `imageio-ffmpeg`, or installed system-wide)
 
 ### Step 1: Clone the Repository
 
@@ -176,7 +173,9 @@ pip install torch --index-url https://download.pytorch.org/whl/cu118
 pip install torch
 ```
 
-### Step 3: Install FFmpeg
+### Step 3: FFmpeg (Optional System Install)
+
+`imageio-ffmpeg` automatically supplies an FFmpeg binary out of the box. If you prefer a system-wide installation:
 
 **macOS (Homebrew):**
 
@@ -196,8 +195,16 @@ The pretrained **Zero-DCE** model weights (`model/weights.pth`) are already incl
 
 ### Step 4: Run the Application
 
+**Local Development:**
+
 ```bash
 python app.py
+```
+
+**Production (Gunicorn with SSE Threading):**
+
+```bash
+gunicorn app:app --bind 0.0.0.0:5000 --workers 1 --threads 4 --worker-class gthread --timeout 250
 ```
 
 Navigate to: **http://localhost:5000**
@@ -209,53 +216,51 @@ Navigate to: **http://localhost:5000**
 ### Basic Workflow
 
 1. **Upload**: Drag-and-drop a video file (MP4, AVI, MOV, MKV) — max 500MB
-2. **Process**: Click "ENHANCE & ANALYZE"
-3. **Monitor**: Watch live progress (0–100%) with stage indicators
-4. **Review**: View side-by-side comparison with stats
-5. **Download**: Save the enhanced MP4 video
+2. **Process**: Click **ENHANCE & ANALYZE**
+3. **Monitor**: Watch live per-frame progress (`0–100%`) with pipeline stage chips
+4. **Review**: View side-by-side comparison with luminance and motion stats
+5. **Download**: Save the browser-ready enhanced H.264 MP4 video
 
 ### Supported Formats
 
-**Input:** MP4, AVI, MOV, MKV (any OpenCV-compatible format)  
-**Output:** MP4 (H.264 codec)  
-**Max Size:** 500MB
+- **Input:** MP4, AVI, MOV, MKV (any OpenCV-compatible format)
+- **Output:** MP4 (`libx264`, `yuv420p`, `+faststart`)
+- **Max Size:** 500MB
 
 ### Example Output
 
 The processed video shows:
 
-- **Left half**: Original (dark) footage
+- **Left half**: Original (low-light) footage
 - **Right half**: Enhanced footage with motion detection bounding boxes
-- **HUD overlay**: Frame count, FPS, brightness metrics, motion status
+- **HUD overlay**: Frame count, live FPS, original/enhanced luminance, brightness gain, and motion alert status
 
 ---
 
 ## 📊 Processing Pipeline
 
-```
+```text
 INPUT VIDEO
     ↓
-[1] Zero-DCE Enhancement      → Deep learning brightness boost
+[1] Batch Frame Prep          → Resize to even dims & stack mini-batches (2 CPU / 8 GPU)
     ↓
-[2] Bilateral Denoising        → Edge-preserving noise removal
+[2] Zero-DCE Enhancement      → Deep learning brightness boost (8-curve output)
     ↓
-[3] Gamma Correction (γ=1.4)   → Perceptual brightness normalization
+[3] Gamma & Sharpening        → Fused PyTorch pass (γ=1.4 + 2D sharpening kernel)
     ↓
-[4] CLAHE Enhancement          → Adaptive contrast on LAB color space
+[4] Bilateral Denoising       → Edge-preserving denoising on LAB L-channel
     ↓
-[5] Sharpening Filter          → Edge enhancement
+[5] CLAHE Enhancement         → Adaptive contrast equalization on LAB L-channel
     ↓
-[6] Motion Detection            → MOG2 + Optical Flow (hybrid)
+[6] Motion Detection          → Gated MOG2 + 0.25x Farnebäck optical flow hybrid
     ↓
-[7] HUD Rendering              → FPS, brightness, motion labels
+[7] HUD Rendering             → Live FPS, luminance metrics & motion alerts
     ↓
-[8] Side-by-Side Composition   → Original vs Enhanced
+[8] Side-by-Side Composition  → Original vs. Enhanced frame concatenation
     ↓
-[9] AVI Export                 → Frame-by-frame writing
+[9] Direct FFmpeg MP4 Pipe    → Zero-copy rawvideo stream to H.264 MP4 (+faststart)
     ↓
-[10] MP4 Conversion            → FFmpeg H.264 encoding
-    ↓
-OUTPUT VIDEO
+OUTPUT VIDEO (.mp4)
 ```
 
 ---
@@ -264,84 +269,102 @@ OUTPUT VIDEO
 
 ### Adjustable Parameters (in `app.py`)
 
-#### Enhancement Tuning
+#### Batched Enhancement & Sharpening
 
 ```python
-# Gamma correction (higher = brighter)
-gamma_correction(enhanced, gamma=1.4)
+# Gamma & 2D sharpening fused in PyTorch (enhance_batch)
+batch_enh = enhance_batch(batch_orig, gamma=1.4)
 
-# CLAHE contrast limiting
-clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
-
-# Bilateral filter (edge preservation)
-cv2.bilateralFilter(frame, d=7, sigmaColor=75, sigmaSpace=75)
+# Sharpening kernel (center weight 5.5; lower to 4.5 for softer edges)
+SHARP_KERNEL = torch.tensor(
+    [[0.0, -1.0, 0.0],
+     [-1.0, 5.5, -1.0],
+     [0.0, -1.0, 0.0]], device=device, dtype=torch.float32
+).view(1, 1, 3, 3).repeat(3, 1, 1, 1)
 ```
 
-#### Motion Detection Tuning
+#### Luminance Denoising & CLAHE
+
+```python
+# Single LAB conversion: denoise L-channel only + apply CLAHE
+clahe_obj = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8))
+l = cv2.bilateralFilter(l, d=5, sigmaColor=50, sigmaSpace=50)
+cl = clahe_obj.apply(l)
+```
+
+#### Hybrid Motion Detection
 
 ```python
 # MOG2 background subtractor
 fgbg = cv2.createBackgroundSubtractorMOG2(
-    history=300,           # How many frames to remember
-    varThreshold=40,       # Sensitivity to changes
+    history=300,           # Number of frames in background history
+    varThreshold=40,       # Sensitivity to foreground changes
     detectShadows=False
 )
 
-# Optical flow threshold
-flow_mask = (mag > 1.5).astype(np.uint8) * 255  # Adjust 1.5 for sensitivity
+# Downscaled (0.25x) optical flow magnitude threshold
+small_flow_mask = (mag > 0.4).astype(np.uint8) * 255
 
 # Minimum contour area (pixels)
-if area < 1500: continue  # Skip tiny noise
+if area < 1500: continue  # Filter small noise
 
-# Object classification by area
+# Object classification by contour area
 if area > 15000: label = "Vehicle"      # Large objects
-elif area > 5000: label = "Person"       # Medium objects
-else: label = "Object"                   # Small objects
+elif area > 5000: label = "Person"      # Medium objects
+else: label = "Object"                  # Small objects
 ```
 
-#### Video Output Tuning
+#### Video Output & Batch Size
 
 ```python
-# Max width (maintains aspect ratio)
-target_w = min(640, src_w)
+# Even dimensions required for libx264 yuv420p
+target_w = max(2, (min(640, src_w) // 2) * 2)
 
-# H.264 quality (0-51, lower = better, slower)
-crf=23
+# Mini-batch size (8 on CUDA GPU, 2 on CPU)
+batch_size = 8 if device.type == "cuda" else 2
+
+# H.264 quality in open_ffmpeg_writer (0–51, lower = higher quality)
+"-preset", "veryfast", "-crf", "23"
 ```
 
 ---
 
-## 📈 Performance
+## 📈 Performance Optimizations
 
-\__Performance benchmarked on an ASUS TUF Gaming A17 (AMD Ryzen 7 4800H, NVIDIA GeForce RTX 3050 Laptop GPU). Actual performance may vary depending on input video resolution and hardware._
+| Optimization | Implementation | Impact |
+| :--- | :--- | :--- |
+| **Batched Tensor Fusion** | Runs Zero-DCE, gamma correction, and 2D sharpening in one PyTorch pass | Eliminates per-frame CPU/GPU memory roundtrips |
+| **Zero-DCE++ Curve Scaling** | Estimates lighting curves at `0.5x` resolution on CPU (`fast_scale=0.5`) | Cuts CNN FLOPs by ~75% with identical `weights.pth` |
+| **L-Channel Denoising** | Bilateral filtering applied only to the LAB `L` channel alongside CLAHE | ~3x faster denoising while preserving color fidelity |
+| **Gated `0.25x` Optical Flow** | Skips Farnebäck flow on static frames; downscales active frames by 4x | Cuts motion-tracking CPU overhead by up to 10x |
+| **Direct FFmpeg `stdin` Pipe** | Streams raw `bgr24` frames directly to H.264 MP4 | Eliminates intermediate `.avi` disk writes & re-encoding |
+
+_Benchmarked on an ASUS TUF Gaming A17 (AMD Ryzen 7 4800H, NVIDIA GeForce RTX 3050 Laptop GPU) as well as CPU-only cloud containers (~10+ FPS). Actual throughput varies with input resolution and hardware._
 
 ---
 
 ## 🐛 Troubleshooting
 
-### Issue: "ffmpeg command not found"
 
-**Solution:** Install FFmpeg (see Installation step 3)
+### Issue: Video upload fails with `413` error
 
-### Issue: Video upload fails with 413 error
-
-**Solution:** Max file size is 500MB. Check `app.config["MAX_CONTENT_LENGTH"]`
+**Solution:** Max file size is 500MB. Increase `app.config["MAX_CONTENT_LENGTH"]` in `app.py` if needed.
 
 ### Issue: Slow processing on CPU
 
-**Solution:** Use GPU if available, or reduce resolution:
+**Solution:** Ensure `fast_scale=0.5` is active on CPU, or reduce `target_w`:
 
 ```python
-target_w = min(480, src_w)  # Lower resolution = faster
+target_w = max(2, (min(480, src_w) // 2) * 2)  # Lower resolution = faster
 ```
 
 ### Issue: Motion detection too sensitive
 
-**Solution:** Increase area threshold or optical flow threshold:
+**Solution:** Increase the minimum contour area or optical flow threshold in `MotionDetector`:
 
 ```python
-if area < 2500: continue          # Increase from 1500
-flow_mask = (mag > 2.0).astype(...)  # Increase from 1.5
+if area < 2500: continue                              # Increase from 1500
+small_flow_mask = (mag > 0.6).astype(np.uint8) * 255  # Increase from 0.4
 ```
 
 ---
@@ -351,11 +374,10 @@ flow_mask = (mag > 2.0).astype(...)  # Increase from 1.5
 ### Zero-DCE (Zero-Reference Deep Curve Estimation)
 
 - **Research Paper:** [Learning to Enhance Low-Light Image via Zero-Reference Deep Curve Estimation](https://arxiv.org/abs/2001.06826)
-- **Purpose:** Enhances each extracted video frame individually.
-- **Architecture:** Lightweight CNN with no reference image required.
-- **Input:** Individual RGB video frame normalized to [0,1].
-- **Output:** Enhanced video frame with improved brightness while preserving details.
-- **Advantage:** No paired training data required and generalizes well to diverse low-light scenes.
+- **Architecture:** Lightweight 7-layer symmetric CNN (`enhance_net_nopool`) predicting 24 pixel-wise higher-order curve parameter maps across 8 iterations.
+- **Input:** Mini-batch RGB video frames normalized to `[0, 1]`.
+- **Output:** Enhanced video frames (`out[1]`) with boosted brightness and preserved structural details.
+- **Advantage:** Requires zero paired training data and supports multi-scale curve estimation (`fast_scale`) for real-time CPU/GPU deployment.
 
 ### Training Data
 
@@ -371,30 +393,16 @@ The pretrained Zero-DCE model used in this project was originally trained on low
 
 This project is licensed under the **MIT License** — see [LICENSE](LICENSE) for details.
 
-Commercial use is permitted with attribution.
 
 ---
 
-## 🤝 Contributing
-
-Contributions are welcome! Please:
-
-1. Fork the repository
-2. Create a feature branch: `git checkout -b feature/your-feature`
-3. Commit changes: `git commit -m "Add feature"`
-4. Push: `git push origin feature/your-feature`
-5. Open a Pull Request
 
 ### Areas for Contribution
 
-- [ ] Performance optimization for faster video processing
-- [ ] Batch processing (multiple videos)
-- [ ] REST API endpoint for integration
-- [ ] Docker containerization
-- [ ] Mobile app (React Native)
-- [ ] Advanced UI filters (brightness, contrast sliders)
-- [ ] Additional models (R2D2, EnlightenGAN)
-
+-  Batch processing (multiple videos)
+-  REST API endpoint for integration
+-  Docker containerization
+  
 ---
 
 ## 📚 References
@@ -411,14 +419,3 @@ Contributions are welcome! Please:
 **Dale Chris**  
 Problem-Based Learning Project  
 For Law Enforcement & Forensic Investigation
-
-Contact: [dalemenezes2005@gmail.com](mailto:dalemenezes2005@gmail.com)  
-GitHub: https://github.com/DaleG16
-
----
-
----
-
-## ⭐ If you found this helpful, please star the repository!
-
----
